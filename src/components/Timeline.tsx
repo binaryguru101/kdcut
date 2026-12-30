@@ -110,9 +110,11 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
 
   const minimumZoom = Math.min(20, 200 / totalDuration, pxPerSecond)
   const pendingScroll = useRef<number | null>(null)
+  const [fitActive, setFitActive] = useState(false)
   const zoomMode = useRef<'initial' | 'fit' | 'manual'>('initial')
   const setManualZoom = useCallback((value: number, minimum: number) => {
     zoomMode.current = 'manual'
+    setFitActive(false)
     setPxPerSecond(value, minimum)
   }, [setPxPerSecond])
   const zoomBy = useCallback((steps: number, clientX?: number) => {
@@ -121,6 +123,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
     const { pxPerSecond: zoom, playhead } = useProjectStore.getState()
     const next = clamp(zoom * 1.25 ** steps, minimumZoom, 240)
     zoomMode.current = 'manual'
+    setFitActive(false)
     if (next === zoom) return
 
     // Sticky labels and empty space past the project have no time under the pointer.
@@ -213,6 +216,7 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
 
   const fitToScreen = useCallback(() => {
     zoomMode.current = 'fit'
+    setFitActive(true)
     const containerWidth = scrollRef.current?.clientWidth ?? 800
     const available = Math.max(200, containerWidth - labelWidth - 32)
     if (innerRef.current) innerRef.current.style.minWidth = ''
@@ -394,8 +398,9 @@ export function Timeline({ onShowShortcuts, ref }: { onShowShortcuts: () => void
         </button>
         <button
           type="button"
-          className="btn btn-quiet"
+          className="btn btn-quiet zoom-fit"
           data-testid="zoom-fit"
+          aria-pressed={fitActive}
           onClick={fitToScreen}
           aria-label="Fit timeline"
           title="Fit the whole timeline"
