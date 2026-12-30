@@ -4,6 +4,7 @@ import { advancePlayhead, PREVIEW_RATES } from '../lib/playback'
 import { formatTimecode } from '../lib/time'
 import { useFileDrop } from '../lib/useFileDrop'
 import { useProjectStore } from '../store/projectStore'
+import { AudioMeter } from './AudioMeter'
 import { Icon } from './Icon'
 import { ImportButton } from './ImportButton'
 import { Range } from './Range'
@@ -72,6 +73,7 @@ export function Preview() {
   const volume = useProjectStore((state) => state.volume)
   const muted = useProjectStore((state) => state.muted)
   const duration = useProjectStore((state) => state.duration)
+  const frameRate = useProjectStore((state) => state.frameRate)
   const seekLimit = useProjectStore((state) => state.seekLimit)
   const togglePlay = useProjectStore((state) => state.togglePlay)
   const toggleLoop = useProjectStore((state) => state.toggleLoop)
@@ -91,7 +93,7 @@ export function Preview() {
     if (!ctx) return
 
     mediaRuntime.sync(clips, assets, playhead, false, volume, muted, 1, tracks)
-    mediaRuntime.draw(ctx, clips, assets, playhead, width, height)
+    mediaRuntime.draw(ctx, clips, assets, playhead, width, height, tracks)
 
     const redraw = () => {
       const latest = useProjectStore.getState()
@@ -102,6 +104,7 @@ export function Preview() {
         latest.playhead,
         latest.width,
         latest.height,
+        latest.tracks,
       )
     }
 
@@ -172,7 +175,7 @@ export function Preview() {
         latest.playbackRate,
         latest.tracks,
       )
-      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height)
+      mediaRuntime.draw(ctx, latest.clips, latest.assets, latest.playhead, latest.width, latest.height, latest.tracks)
       if (latest.playing) {
         frame = requestAnimationFrame(tick)
       }
@@ -214,13 +217,13 @@ export function Preview() {
             setPlayhead(Number(event.target.value))
           }}
           aria-label="Scrub playhead"
-          aria-valuetext={formatTimecode(clampedPlayhead)}
+          aria-valuetext={formatTimecode(clampedPlayhead, frameRate)}
         />
         <div className="timecode" data-testid="timecode">
-          <span>{formatTimecode(playhead)}</span>
+          <span>{formatTimecode(playhead, frameRate)}</span>
           <span className="timecode-total">
             <span className="timecode-slash"> / </span>
-            {formatTimecode(clipDuration)}
+            {formatTimecode(clipDuration, frameRate)}
           </span>
           {playing && playbackRate !== previewRate ? (
             <span className="speed-pill" data-testid="playback-rate">
@@ -296,6 +299,7 @@ export function Preview() {
             </select>
           </label>
         </div>
+        <AudioMeter />
         <div className="transport-volume">
           <button
             type="button"

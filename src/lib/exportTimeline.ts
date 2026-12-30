@@ -28,6 +28,10 @@ export interface ExportOptions {
   volume: number
   muted: boolean
   tracks?: import('../types').Track[]
+  frameRate?: number
+  startTime?: number
+  videoBitsPerSecond?: number
+  fileName?: string
   onProgress: (progress: number) => void
 }
 
@@ -148,24 +152,29 @@ export async function exportTimeline(
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is not available')
 
+  const startTime = Math.max(0, options.startTime ?? 0)
   const duration = Math.max(options.duration, 0.1)
+  const frameRate = options.frameRate ?? 30
   const exportRuntime = new MediaRuntime()
   let canvasStream: MediaStream | null = null
   let audioMix: AudioMixHandle = { tracks: [], cleanup: () => undefined }
   let recorder: MediaRecorder | null = null
 
   try {
-    exportRuntime.sync(options.clips, options.assets, 0, false, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.sync(options.clips, options.assets, startTime, false, options.volume, options.muted, 1, options.tracks ?? [])
+    await exportRuntime.waitForFrame(options.clips, options.assets, startTime)
+    // Draw once so reversed clips have a decoded frame cached before playback starts seeking.
+    exportRuntime.draw(ctx, options.clips, options.assets, startTime, options.width, options.height, options.tracks ?? [])
     const mixedTracks = await exportRuntime.captureMixedAudio()
     audioMix = mixedTracks.length > 0
       ? { tracks: mixedTracks, cleanup: () => undefined }
       : await createMixedAudioTracks(exportRuntime.getMediaElements())
-    exportRuntime.sync(options.clips, options.assets, 0, true, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.sync(options.clips, options.assets, startTime, true, options.volume, options.muted, 1, options.tracks ?? [])
 
-    canvasStream = canvas.captureStream(30)
+    canvasStream = canvas.captureStream(Math.max(1, Math.round(frameRate)))
     const mixed = new MediaStream([...canvasStream.getVideoTracks(), ...audioMix.tracks])
 
-    recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: 6_000_000 })
+    recorder = new MediaRecorder(mixed, { mimeType, videoBitsPerSecond: options.videoBitsPerSecond ?? 6_000_000 })
     const chunks: Blob[] = []
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data)
@@ -182,7 +191,7 @@ export async function exportTimeline(
     const started = performance.now()
     await new Promise<void>((resolve) => {
       const tick = (now: number) => {
-        const playhead = Math.min(duration, (now - started) / 1000)
+        const playhead = Math.min(startTime + duration, startTime + (now - started) / 1000)
         exportRuntime.sync(
           options.clips,
           options.assets,
@@ -200,9 +209,10 @@ export async function exportTimeline(
           playhead,
           options.width,
           options.height,
+          options.tracks ?? [],
         )
-        options.onProgress(playhead / duration)
-        if (playhead < duration) {
+        options.onProgress((playhead - startTime) / duration)
+        if (playhead < startTime + duration) {
           requestAnimationFrame(tick)
         } else {
           resolve()
@@ -211,10 +221,13 @@ export async function exportTimeline(
       requestAnimationFrame(tick)
     })
 
-    exportRuntime.sync(options.clips, options.assets, duration, false, options.volume, options.muted, 1, options.tracks ?? [])
+    exportRuntime.sync(options.clips, options.assets, startTime + duration, false, options.volume, options.muted, 1, options.tracks ?? [])
     recorder.stop()
     const blob = await finished
-    const filename = `kdcut-export.${extensionForMime(mimeType)}`
+    const extension = extensionForMime(mimeType)
+    const filename = options.fileName
+      ? `${options.fileName.replace(/\.[a-z0-9]+$/i, '')}.${extension}`
+      : `kdcut-export.${extension}`
     return { blob, filename }
   } finally {
     if (recorder && recorder.state !== 'inactive') {
@@ -282,6 +295,7 @@ export async function exportCurrentFrame(
     options.playhead,
     options.width,
     options.height,
+    options.tracks ?? [],
   )
 
   const mimeType = options.format === 'jpeg' ? 'image/jpeg' : 'image/png'

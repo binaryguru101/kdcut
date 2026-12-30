@@ -1,5 +1,6 @@
-use kdcut_core::model::{ClipKind, TimelineClip, TimelineState};
+use kdcut_core::model::{ClipKind, TimelineClip, TimelineState, Track, TrackKind};
 use kdcut_core::ops::{delete_clips, move_clips, split_clip, trim_clip, update_clip, ClipPatch};
+use kdcut_core::ops_ext::insert_clip;
 use kdcut_core::MIN_CLIP_DURATION;
 
 fn video_clip() -> TimelineClip {
@@ -26,6 +27,17 @@ fn video_clip() -> TimelineClip {
         label_color: None,
         x: None,
         y: None,
+        scale: None,
+        rotation: None,
+        crop: None,
+        fit: None,
+        reversed: None,
+        speed: None,
+        preserve_pitch: None,
+        eq: None,
+        compressor: None,
+        mute_embedded_audio: None,
+        link_group_id: None,
     }
 }
 
@@ -35,6 +47,9 @@ fn state_with(clip: TimelineClip) -> TimelineState {
         tracks: vec![],
         markers: vec![],
         playhead: 0.0,
+        frame_rate: None,
+        in_point: None,
+        out_point: None,
     }
 }
 
@@ -85,4 +100,45 @@ fn split_accepts_minimum_boundaries() {
     assert!(split_clip(&state, "clip_1", 0.1, "clip_r").is_ok());
     assert!(split_clip(&state, "clip_1", 4.9, "clip_r").is_ok());
     assert!(split_clip(&state, "clip_1", 0.09, "clip_r").is_err());
+}
+
+#[test]
+fn insert_splits_a_spanning_clip_and_pushes_the_right_half() {
+    let mut incoming = video_clip();
+    incoming.id = "freeze".into();
+    incoming.start = 2.0;
+    incoming.duration = 1.0;
+    incoming.trim_in = 0.0;
+    incoming.trim_out = 1.0;
+    incoming.kind = ClipKind::Image;
+    incoming.asset_id = Some("still".into());
+
+    let state = TimelineState {
+        clips: vec![video_clip()],
+        tracks: vec![Track {
+            id: "track_video".into(),
+            kind: TrackKind::Video,
+            name: "V1".into(),
+            muted: None,
+            solo: None,
+            locked: None,
+            hidden: None,
+            eq: None,
+            compressor: None,
+        }],
+        markers: vec![],
+        playhead: 2.0,
+        frame_rate: None,
+        in_point: None,
+        out_point: None,
+    };
+
+    let next = insert_clip(&state, incoming, &["clip_r".into()]).unwrap();
+    let left = next.clips.iter().find(|clip| clip.id == "clip_1").unwrap();
+    let right = next.clips.iter().find(|clip| clip.id == "clip_r").unwrap();
+    let freeze = next.clips.iter().find(|clip| clip.id == "freeze").unwrap();
+    assert!((left.duration - 2.0).abs() < 1e-9);
+    assert!((freeze.start - 2.0).abs() < 1e-9);
+    assert!((right.start - 3.0).abs() < 1e-9);
+    assert!((right.trim_in - 2.0).abs() < 1e-9);
 }

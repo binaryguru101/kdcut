@@ -769,3 +769,67 @@ it('groups consecutive Inspector edits of the same field into one undo step', ()
   read().undo()
   expect(read().clips[0].fadeIn ?? 0).toBe(0)
 })
+
+describe('timeline keyboard jumps', () => {
+  const firstMarker = { id: 'm1', time: 1, label: 'First', color: '#5eead4' }
+  const lastMarker = { id: 'm2', time: 4, label: 'Last', color: '#5eead4' }
+
+  beforeEach(() => {
+    seedStore(
+      [sampleVideoAsset, sampleImageAsset],
+      [sampleVideoClip, { ...sampleImageClip, start: 5 }],
+      2,
+    )
+    useProjectStore.setState({ markers: [firstMarker, lastMarker], playing: true, playbackRate: 2 })
+  })
+
+  it.each([
+    ['previous cut or marker', (state: ReturnType<typeof useProjectStore.getState>) => state.jumpToEditPoint(-1), 1],
+    ['next cut or marker', (state: ReturnType<typeof useProjectStore.getState>) => state.jumpToEditPoint(1), 4],
+    ['previous marker', (state: ReturnType<typeof useProjectStore.getState>) => state.jumpToPrevMarker(), 1],
+    ['next marker', (state: ReturnType<typeof useProjectStore.getState>) => state.jumpToNextMarker(), 4],
+  ] as const)('keeps a selected clip and pauses when jumping to %s', (_, jump, time) => {
+    jump(useProjectStore.getState())
+    const state = useProjectStore.getState()
+    expect(state).toMatchObject({
+      selectedClipId: sampleVideoClip.id,
+      selectedClipIds: [sampleVideoClip.id],
+      selectedMarkerId: null,
+      playhead: time,
+      playing: false,
+      playbackRate: 1,
+    })
+    expect(selectInspectorClip(state)?.id).toBe(sampleVideoClip.id)
+  })
+
+  it('preserves both the primary clip and multi-selection across successive jumps', () => {
+    const store = useProjectStore.getState()
+    store.selectClips([sampleVideoClip.id, sampleImageClip.id])
+    const before = useProjectStore.getState()
+    store.jumpToEditPoint(1)
+    store.jumpToPrevMarker()
+    store.jumpToNextMarker()
+    store.jumpToEditPoint(1)
+    const after = useProjectStore.getState()
+    expect(after).toMatchObject({
+      selectedClipId: before.selectedClipId,
+      selectedClipIds: before.selectedClipIds,
+      selectedMarkerId: null,
+      playhead: 5,
+    })
+    expect(selectInspectorClip(after)?.id).toBe(before.selectedClipId)
+  })
+
+  it('still selects the target marker when no clip is selected', () => {
+    const store = useProjectStore.getState()
+    store.selectClip(null)
+    store.jumpToNextMarker()
+    expect(useProjectStore.getState()).toMatchObject({
+      selectedClipId: null, selectedClipIds: [], selectedMarkerId: lastMarker.id, playhead: 4,
+    })
+    store.jumpToPrevMarker()
+    expect(useProjectStore.getState()).toMatchObject({
+      selectedClipId: null, selectedClipIds: [], selectedMarkerId: firstMarker.id, playhead: 1,
+    })
+  })
+})
